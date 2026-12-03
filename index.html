@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Máscara">
+<title>Máscara · Filtro de personajes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Cámara a pantalla completa; controles flotando en vidrio oscuro, como una app de cámara. */
+:root {
+  --ink: #0a0b10;
+  --glass: rgba(14, 16, 24, 0.6);
+  --line: rgba(255, 255, 255, 0.16);
+  --text: #f2f3f7;
+  --muted: #a3a8b8;
+  --accent: #c58bff;
+  --rec: #ff3b4e;
+  --good: #3ddc97;
+  --warn: #ffb547;
+  --display: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+  --body: "Inter", system-ui, -apple-system, sans-serif;
+  color-scheme: dark;
+}
+[hidden] { display: none !important; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; background: var(--ink); color: var(--text); font-family: var(--body); overflow: hidden; -webkit-user-select: none; user-select: none; }
+canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+video#cam { position: fixed; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.glass { background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+
+.hud { position: fixed; inset: 0; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between;
+  padding: calc(env(safe-area-inset-top, 0px) + 14px) 16px calc(env(safe-area-inset-bottom, 0px) + 18px); }
+.hud > * { pointer-events: auto; }
+.top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.tag { font: 800 15px/1 var(--display); letter-spacing: .16em; text-transform: uppercase; padding: 9px 12px; border-radius: 8px; }
+.tag b { color: var(--accent); }
+.pill { display: inline-flex; align-items: center; gap: 8px; font: 600 13px/1 var(--body); padding: 9px 13px; border-radius: 999px; }
+.pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.pill[data-s="ok"] i { background: var(--good); box-shadow: 0 0 10px var(--good); }
+.pill[data-s="warn"] i { background: var(--warn); }
+.pill[data-s="rec"] i { background: var(--rec); box-shadow: 0 0 10px var(--rec); animation: blink 1s infinite; }
+@keyframes blink { 50% { opacity: .3; } }
+.iconbtn { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; color: var(--text); cursor: pointer; padding: 0; }
+.iconbtn svg { width: 20px; height: 20px; }
+
+.bottom { display: flex; flex-direction: column; gap: 14px; align-items: center; }
+.tune { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 999px; font: 500 12px/1 var(--body); color: var(--muted); }
+.tune input[type=range] { width: 120px; accent-color: var(--accent); }
+.tune label { display: inline-flex; align-items: center; gap: 6px; }
+.tune input[type=checkbox] { accent-color: var(--accent); }
+
+.chars { display: flex; gap: 10px; overflow-x: auto; max-width: 100%; padding: 4px 2px; scrollbar-width: none; }
+.chars::-webkit-scrollbar { display: none; }
+.char { position: relative; flex: none; width: 58px; height: 58px; border-radius: 50%; border: 2px solid var(--line); padding: 0; overflow: hidden; background: #222 center/cover no-repeat; cursor: pointer; }
+.char[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(197, 139, 255, .35); }
+.char.none { display: grid; place-items: center; font: 600 11px/1.1 var(--body); color: var(--muted); background: var(--glass); }
+.char.add { display: grid; place-items: center; font-size: 28px; color: var(--text); background: var(--glass); border-style: dashed; }
+.del { position: absolute; top: -2px; right: -2px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: rgba(0,0,0,.7); color: #fff; font-size: 13px; line-height: 22px; cursor: pointer; padding: 0; }
+.charwrap { position: relative; flex: none; }
+
+.controls { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; width: 100%; max-width: 420px; }
+.rec { width: 78px; height: 78px; border-radius: 50%; border: 4px solid #fff; background: transparent; padding: 6px; cursor: pointer; grid-column: 2; }
+.rec span { display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--rec); transition: all .2s ease; }
+.rec[aria-pressed="true"] span { border-radius: 8px; transform: scale(.55); }
+.timer { justify-self: center; font: 800 20px/1 var(--display); letter-spacing: .06em; font-variant-numeric: tabular-nums; padding: 8px 12px; border-radius: 8px; }
+.flip { justify-self: center; }
+
+.overlay { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; background: rgba(6, 7, 12, .82); z-index: 10; }
+.sheet { width: min(440px, 100%); border-radius: 18px; padding: 24px; text-align: left; }
+.sheet h1 { font: 800 40px/0.95 var(--display); letter-spacing: .02em; text-transform: uppercase; margin: 0 0 12px; }
+.sheet h1 b { color: var(--accent); }
+.sheet p, .sheet li { color: var(--muted); font-size: 15px; line-height: 1.5; margin: 0 0 10px; }
+.sheet ul { padding-left: 18px; margin: 0 0 18px; }
+.btn { display: inline-flex; justify-content: center; align-items: center; gap: 8px; min-height: 48px; padding: 0 20px; border-radius: 12px; border: 0; font: 600 16px/1 var(--body); cursor: pointer; background: var(--accent); color: #160a24; width: 100%; text-decoration: none; }
+.btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); }
+.row { display: flex; gap: 10px; margin-top: 12px; }
+.err { color: #ff8a8a !important; }
+.preview video { width: 100%; max-height: 55vh; border-radius: 12px; background: #000; display: block; margin-bottom: 4px; }
+.toast { position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 70px); transform: translateX(-50%); padding: 10px 16px; border-radius: 12px; font-size: 14px; z-index: 20; max-width: calc(100% - 32px); text-align: center; }
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted></video>
+<canvas id="view"></canvas>
+
+<div class="hud" id="hud" hidden>
+  <div class="top">
+    <div class="tag glass">Más<b>cara</b></div>
+    <div class="pill glass" id="status" data-s="warn"><i></i><span id="statusText">Buscando tu cara…</span></div>
+  </div>
+  <div class="bottom">
+    <div class="tune glass">
+      <span>Intensidad</span><input type="range" id="opacity" min="0" max="100" value="100" aria-label="Intensidad del filtro">
+      <label><input type="checkbox" id="tone" checked> Tono auto</label>
+    </div>
+    <div class="chars" id="chars"></div>
+    <div class="controls">
+      <div class="timer glass" id="timer" hidden>00:00</div>
+      <button class="rec" id="rec" aria-pressed="false" aria-label="Grabar"><span></span></button>
+      <button class="iconbtn glass flip" id="flip" aria-label="Cambiar cámara">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h3l2-3h8l2 3h3v13H3z"/><path d="M9 13a3 3 0 0 0 5.2 2"/><path d="M15 13a3 3 0 0 0-5.2-2"/><path d="M14 15.5V13h2.5M10 10.5V13H7.5"/></svg>
+      </button>
+    </div>
+  </div>
+</div>
+
+<input type="file" id="file" accept="image/*" hidden>
+
+<div class="overlay" id="intro">
+  <div class="sheet glass">
+    <h1>Más<b>cara</b></h1>
+    <p>Un filtro de cámara que pone la cara de tu personaje sobre la tuya y la mueve con tus gestos. Grabás el video con el filtro puesto.</p>
+    <ul>
+      <li>Agregá una foto de tu personaje con el botón <b>+</b>: de frente, ojos abiertos y boca cerrada.</li>
+      <li>Usá buena luz de frente para que el filtro siga bien tu cara.</li>
+      <li>Todo funciona en tu celu, gratis y sin subir nada a internet.</li>
+    </ul>
+    <button class="btn" id="start">Abrir la cámara</button>
+    <p id="introMsg" style="margin-top:12px"></p>
+  </div>
+</div>
+
+<div class="overlay" id="previewBox" hidden>
+  <div class="sheet glass preview">
+    <video id="preview" playsinline controls></video>
+    <div class="row">
+      <button class="btn" id="share">Guardar / Compartir</button>
+    </div>
+    <div class="row">
+      <a class="btn ghost" id="download" download>Descargar</a>
+      <button class="btn ghost" id="discard">Descartar</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast glass" id="toast" hidden></div>
+
+<script type="module">
+import { FilesetResolver, FaceLandmarker } from "./lib/vision_bundle.mjs";
+import { MaskRenderer, faceMeanColor } from "./mask.js";
+
+const $ = (id) => document.getElementById(id);
+const video = $("cam"), canvas = $("view");
+const OVAL = [...new Set(FaceLandmarker.FACE_LANDMARKS_FACE_OVAL.flatMap(c => [c.start, c.end]))];
+const STORE = "mascara.personajes.v1";
+
+let liveLm = null, imageLm = null, renderer = null, stream = null, facing = "user";
+let chars = [], current = null, smooth = null, lastVideoTime = -1, lastSeen = 0, frameNo = 0;
+let charMean = null, recorder = null, chunks = [], recStart = 0, timerId = 0, wakeLock = null, lastBlob = null;
+const scratch = document.createElement("canvas");
+
+function toast(msg, ms = 3200) {
+  const t = $("toast"); t.textContent = msg; t.hidden = false;
+  clearTimeout(toast.id); toast.id = setTimeout(() => t.hidden = true, ms);
+}
+function setStatus(s, text) { $("status").dataset.s = s; $("statusText").textContent = text; }
+
+async function loadModels() {
+  const fileset = await FilesetResolver.forVisionTasks(new URL("./lib/wasm", location.href).href);
+  const make = (runningMode, delegate) => FaceLandmarker.createFromOptions(fileset, {
+    baseOptions: { modelAssetPath: "./lib/face_landmarker.task", delegate },
+    runningMode, numFaces: 1, minFaceDetectionConfidence: 0.5, minFacePresenceConfidence: 0.5, minTrackingConfidence: 0.5,
+  });
+  try { liveLm = await make("VIDEO", "GPU"); } catch { liveLm = await make("VIDEO", "CPU"); }
+  imageLm = await make("IMAGE", "CPU");
+}
+
+async function startCamera() {
+  stream?.getTracks().forEach(t => t.stop());
+  stream = await navigator.mediaDevices.getUserMedia({
+    video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } },
+    audio: { echoCancellation: true, noiseSuppression: true },
+  });
+  video.srcObject = new MediaStream(stream.getVideoTracks());
+  await video.play();
+  if (renderer) renderer.mirror = facing === "user";
+  smooth = null;
+}
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  // El canvas es lo que se graba: limitamos a ~1280 px del lado largo para que el video no pese tanto.
+  const scale = Math.min(dpr, 1280 / Math.max(innerWidth, innerHeight));
+  canvas.width = Math.round(innerWidth * scale);
+  canvas.height = Math.round(innerHeight * scale);
+}
+addEventListener("resize", resize);
+
+// ---------- Personajes ----------
+function loadImage(src) {
+  return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+}
+async function shrink(file) {
+  const img = await loadImage(URL.createObjectURL(file));
+  const s = Math.min(1, 900 / Math.max(img.width, img.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  URL.revokeObjectURL(img.src);
+  return c.toDataURL("image/jpeg", 0.9);
+}
+function save() {
+  try { localStorage.setItem(STORE, JSON.stringify({ chars, current })); }
+  catch { toast("No pude guardar el personaje en el celu; vas a tener que volver a cargarlo la próxima vez."); }
+}
+function restore() {
+  try { const d = JSON.parse(localStorage.getItem(STORE) || "null"); if (d) { chars = d.chars || []; current = d.current ?? null; } }
+  catch { chars = []; }
+}
+async function prepare(ch) {
+  const img = await loadImage(ch.src);
+  const res = imageLm.detect(img);
+  const lm = res.faceLandmarks?.[0];
+  if (!lm) return null;
+  return { img, lm };
+}
+async function selectChar(id) {
+  current = id; save(); renderChars();
+  const ch = chars.find(c => c.id === id);
+  if (!ch) { renderer.clearCharacter(); charMean = null; return; }
+  const p = await prepare(ch);
+  if (!p) { toast("No encuentro la cara en esa foto."); renderer.clearCharacter(); return; }
+  renderer.setCharacter(p.img, p.lm);
+  charMean = faceMeanColor(p.img, p.lm, p.img.width, p.img.height, scratch);
+}
+function renderChars() {
+  const box = $("chars"); box.replaceChildren();
+  const none = document.createElement("button");
+  none.className = "char none"; none.textContent = "Sin filtro";
+  none.setAttribute("aria-pressed", String(current == null));
+  none.onclick = () => { current = null; save(); renderer.clearCharacter(); renderChars(); };
+  box.append(none);
+  for (const ch of chars) {
+    const wrap = document.createElement("div"); wrap.className = "charwrap";
+    const b = document.createElement("button");
+    b.className = "char"; b.style.backgroundImage = `url("${ch.src}")`;
+    b.setAttribute("aria-label", ch.name); b.setAttribute("aria-pressed", String(current === ch.id));
+    b.onclick = () => selectChar(ch.id);
+    wrap.append(b);
+    if (current === ch.id) {
+      const d = document.createElement("button"); d.className = "del"; d.textContent = "✕"; d.setAttribute("aria-label", "Borrar " + ch.name);
+      d.onclick = (e) => { e.stopPropagation(); chars = chars.filter(c => c.id !== ch.id); current = null; renderer.clearCharacter(); save(); renderChars(); };
+      wrap.append(d);
+    }
+    box.append(wrap);
+  }
+  const add = document.createElement("button");
+  add.className = "char add"; add.textContent = "+"; add.setAttribute("aria-label", "Agregar personaje");
+  add.onclick = () => $("file").click();
+  box.append(add);
+}
+$("file").onchange = async (e) => {
+  const f = e.target.files?.[0]; e.target.value = "";
+  if (!f) return;
+  try {
+    const src = await shrink(f);
+    const ch = { id: Date.now().toString(36), name: "Personaje " + (chars.length + 1), src };
+    if (!(await prepare(ch))) { toast("No encontré una cara en esa foto. Probá con una de frente, bien iluminada."); return; }
+    chars.push(ch); save(); await selectChar(ch.id);
+    toast("¡Listo! Ya sos " + ch.name + ".");
+  } catch { toast("No pude abrir esa foto."); }
+};
+
+// ---------- Bucle de cámara ----------
+function loop() {
+  requestAnimationFrame(loop);
+  if (video.readyState < 2) return;
+  let lm = null;
+  if (video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    const res = liveLm.detectForVideo(video, performance.now());
+    lm = res.faceLandmarks?.[0] || null;
+    if (lm) {
+      // Suavizado leve para que el filtro no tiemble.
+      if (smooth && smooth.length === lm.length) {
+        const k = 0.55;
+        smooth = lm.map((p, i) => ({ x: smooth[i].x + (p.x - smooth[i].x) * k, y: smooth[i].y + (p.y - smooth[i].y) * k, z: smooth[i].z + (p.z - smooth[i].z) * k }));
+      } else smooth = lm.map(p => ({ x: p.x, y: p.y, z: p.z }));
+      lastSeen = performance.now();
+      if (++frameNo % 15 === 0 && charMean && $("tone").checked) {
+        const m = faceMeanColor(video, smooth, video.videoWidth, video.videoHeight, scratch);
+        if (m) renderer.gain = m.map((v, i) => Math.min(1.6, Math.max(0.6, 0.35 + 0.65 * v / Math.max(8, charMean[i]))));
+      } else if (!$("tone").checked) renderer.gain = [1, 1, 1];
+    } else if (performance.now() - lastSeen > 300) smooth = null;
+  }
+  renderer.render(video, smooth);
+  if (!recorder) {
+    if (!renderer.hasChar) setStatus("warn", chars.length ? "Elegí un personaje" : "Agregá un personaje con +");
+    else if (smooth) setStatus("ok", "Filtro activo");
+    else setStatus("warn", "Buscando tu cara…");
+  }
+}
+
+// ---------- Grabación ----------
+function pickMime() {
+  const opts = ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
+  return opts.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
+}
+function fmt(ms) { const s = Math.floor(ms / 1000); return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); }
+
+function startRec() {
+  if (!window.MediaRecorder || !canvas.captureStream) { toast("Este navegador no permite grabar. Probá con Safari o Chrome actualizados."); return; }
+  const out = canvas.captureStream(30);
+  stream.getAudioTracks().forEach(t => out.addTrack(t));
+  const mimeType = pickMime();
+  try { recorder = new MediaRecorder(out, mimeType ? { mimeType, videoBitsPerSecond: 5_000_000 } : undefined); }
+  catch { recorder = new MediaRecorder(out); }
+  chunks = [];
+  recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  recorder.onstop = () => {
+    const type = recorder.mimeType || mimeType || "video/webm";
+    lastBlob = new Blob(chunks, { type });
+    recorder = null; showPreview();
+  };
+  recorder.start(1000);
+  recStart = performance.now();
+  $("rec").setAttribute("aria-pressed", "true"); $("rec").setAttribute("aria-label", "Detener");
+  $("timer").hidden = false; $("timer").textContent = "00:00";
+  timerId = setInterval(() => { $("timer").textContent = fmt(performance.now() - recStart); setStatus("rec", "Grabando"); }, 250);
+  setStatus("rec", "Grabando");
+}
+function stopRec() {
+  clearInterval(timerId);
+  $("rec").setAttribute("aria-pressed", "false"); $("rec").setAttribute("aria-label", "Grabar");
+  $("timer").hidden = true;
+  recorder?.stop();
+}
+$("rec").onclick = () => recorder ? stopRec() : startRec();
+
+function fileName() {
+  const ext = lastBlob.type.includes("mp4") ? "mp4" : "webm";
+  const d = new Date(), p = (n) => String(n).padStart(2, "0");
+  return `mascara-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.${ext}`;
+}
+function showPreview() {
+  const url = URL.createObjectURL(lastBlob);
+  $("preview").src = url;
+  $("download").href = url; $("download").download = fileName();
+  $("previewBox").hidden = false;
+}
+function closePreview() {
+  $("previewBox").hidden = true;
+  URL.revokeObjectURL($("preview").src); $("preview").removeAttribute("src"); lastBlob = null;
+}
+$("discard").onclick = closePreview;
+$("share").onclick = async () => {
+  const file = new File([lastBlob], fileName(), { type: lastBlob.type });
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== "AbortError") toast("No se pudo compartir. Usá Descargar."); }
+  } else $("download").click();
+};
+
+$("flip").onclick = async () => {
+  if (recorder) return toast("Pará la grabación para cambiar de cámara.");
+  facing = facing === "user" ? "environment" : "user";
+  try { await startCamera(); } catch { facing = "user"; await startCamera(); toast("No pude abrir la otra cámara."); }
+};
+$("opacity").oninput = (e) => renderer.opacity = e.target.value / 100;
+$("tone").onchange = () => { if (!$("tone").checked) renderer.gain = [1, 1, 1]; };
+
+async function keepAwake() {
+  try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && $("intro").hidden) keepAwake(); });
+
+$("start").onclick = async () => {
+  const msg = $("introMsg"); msg.className = ""; $("start").disabled = true;
+  try {
+    msg.textContent = "Cargando el detector de caras…";
+    resize();
+    renderer = new MaskRenderer(canvas, OVAL);
+    await loadModels();
+    msg.textContent = "Abriendo la cámara…";
+    await startCamera();
+    restore(); renderChars();
+    if (current) await selectChar(current);
+    $("intro").hidden = true; $("hud").hidden = false;
+    keepAwake();
+    loop();
+  } catch (e) {
+    console.error(e);
+    msg.className = "err";
+    msg.textContent = e?.name === "NotAllowedError"
+      ? "Necesito permiso para usar la cámara y el micrófono. Habilitalo en los ajustes del navegador y volvé a intentar."
+      : "No pude arrancar: " + (e?.message || e);
+    $("start").disabled = false;
+  }
+};
+</script>
+</body>
+</html>
